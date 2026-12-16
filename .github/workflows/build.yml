@@ -1,31 +1,73 @@
 name: Build APK
+
 on:
   push:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
+
+      - name: Unpack ZIP archive
+        run: |
+          python3 - << 'EOF'
+          import glob, os, shutil, zipfile
+
+          zips = [
+              "MyDaySchedule-Game-Fixed (1).zip",
+              "MyDaySchedule-Game-Updated.zip",
+              "MyDaySchedule-all.zip",
+          ] + sorted(glob.glob("*.zip"))
+
+          seen = set()
+          os.makedirs("_unpacked", exist_ok=True)
+          for z in zips:
+              if z in seen or not os.path.isfile(z):
+                  continue
+              seen.add(z)
+              print(f"Unpacking {z}...")
+              with zipfile.ZipFile(z, "r") as zf:
+                  for info in zf.infolist():
+                      fixed = info.filename.replace("\\", "/")
+                      if not fixed or fixed.endswith("/"):
+                          continue
+                      target = os.path.join("_unpacked", fixed)
+                      os.makedirs(os.path.dirname(target), exist_ok=True)
+                      with zf.open(info) as src, open(target, "wb") as dst:
+                          shutil.copyfileobj(src, dst)
+          EOF
+
       - name: Find project folder (with settings.gradle)
         id: proj
         run: |
-          f=$(find . -maxdepth 4 -name settings.gradle -not -path "*/node_modules/*" | head -n1)
-          if [ -z "$f" ]; then echo "settings.gradle not found"; find . -maxdepth 3 | head -50; exit 1; fi
+          f=$(find . -maxdepth 4 -name settings.gradle -not -path "./.git/*" -not -path "*/node_modules/*" | head -n1)
+          if [ -z "$f" ]; then
+            echo "settings.gradle not found"
+            find . -maxdepth 3 -not -path "./.git/*" | head -50
+            exit 1
+          fi
           d=$(dirname "$f")
           echo "Project dir: $d"
           echo "dir=$d" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
+
       - name: Build
         working-directory: ${{ steps.proj.outputs.dir }}
-        run: gradle assembleDebug
+        run: gradle assembleDebug --stacktrace
+
       - uses: actions/upload-artifact@v4
         with:
           name: MyDaySchedule-debug
           path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
