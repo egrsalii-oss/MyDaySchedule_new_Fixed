@@ -7,6 +7,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Find project folder (with settings.gradle)
+        id: proj
+        run: |
+          f=$(find . -maxdepth 4 -name settings.gradle -not -path "*/node_modules/*" | head -n1)
+          if [ -z "$f" ]; then echo "settings.gradle not found"; find . -maxdepth 3 | head -50; exit 1; fi
+          d=$(dirname "$f")
+          echo "Project dir: $d"
+          echo "dir=$d" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -14,8 +22,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-      - run: gradle assembleDebug
+      - name: Build
+        working-directory: ${{ steps.proj.outputs.dir }}
+        run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: MyDaySchedule-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.proj.outputs.dir }}/app/build/outputs/apk/debug/*.apk
